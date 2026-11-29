@@ -225,8 +225,6 @@ try:
         with open(p, 'r', encoding='utf-8') as f: h = f.read()
         h = re.sub(r'active_border_color = "rgb\([0-9a-fA-F]{6}\)"', f'active_border_color = "rgb({raw_pri})"', h)
         h = re.sub(r'inactive_border_color = "rgb\([0-9a-fA-F]{6}\)"', f'inactive_border_color = "rgb({inactive_border})"', h)
-        if 'QML_IMPORT_PATH' not in h:
-            h = '-- Ensure Quickshell inherits QML_IMPORT_PATH for Midnight Doll\'s shelf drawer panels\nhl.env("QML_IMPORT_PATH", (os.getenv("HOME") or "") .. "/.config/omarchy/themes/midnight-doll/qml")\n\n' + h
         with open(p, 'w', encoding='utf-8') as f: f.write(h)
 
     update_colors(colors_path)
@@ -253,37 +251,11 @@ for loose in "cava.conf" "sys-hud.sh" "set-accent.sh" "launch-comms.sh" "midnigh
   fi
 done
 
-echo -e "\n${VIOLET}[*] Step 4: Deploying scoped QML shelf drawer overrides...${RESET}"
-QML_OVERRIDE_DIR="${THEME_DIR}/qml"
-mkdir -p "${QML_OVERRIDE_DIR}/qs/Ui"
-ln -sfn "/usr/share/omarchy/shell/Commons" "${QML_OVERRIDE_DIR}/qs/Commons"
-find "${QML_OVERRIDE_DIR}/qs/Ui" -xtype l -delete 2>/dev/null || true
-if [ -d "/usr/share/omarchy/shell/Ui" ]; then
-  for f in /usr/share/omarchy/shell/Ui/*.qml; do
-    base="$(basename "$f")"
-    if [ "$base" != "KeyboardPanel.qml" ] && [ "$base" != "PopupCard.qml" ]; then
-      ln -sfn "$f" "${QML_OVERRIDE_DIR}/qs/Ui/${base}"
-    fi
-  done
-fi
-find "${QML_OVERRIDE_DIR}/qs/Ui" -xtype l -delete 2>/dev/null || true
-if [ -f "/usr/share/omarchy/shell/Ui/qmldir" ]; then
-  cp "/usr/share/omarchy/shell/Ui/qmldir" "${QML_OVERRIDE_DIR}/qs/Ui/qmldir"
-else
-  cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/qmldir" "${QML_OVERRIDE_DIR}/qs/Ui/"
-fi
-cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/KeyboardPanel.qml" "${QML_OVERRIDE_DIR}/qs/Ui/"
-cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/PopupCard.qml" "${QML_OVERRIDE_DIR}/qs/Ui/"
-
-# Remove legacy global ~/.config/omarchy/qml if present
-rm -rf "${OMARCHY_DIR}/qml"
-
-# Configure QML_IMPORT_PATH and live inject into Hyprland & systemd
-mkdir -p "${HOME}/.config/environment.d"
-echo "QML_IMPORT_PATH=${QML_OVERRIDE_DIR}" > "${HOME}/.config/environment.d/qml.conf"
+echo -e "\n${VIOLET}[*] Step 4: Cleaning up legacy QML shell overrides...${RESET}"
+rm -rf "${OMARCHY_DIR}/qml" "${THEME_DIR}/qml"
+rm -f "${HOME}/.config/environment.d/qml.conf"
 if [ -f "${HOME}/.config/hypr/autostart.lua" ]; then
   sed -i '/QML_IMPORT_PATH/d' "${HOME}/.config/hypr/autostart.lua"
-  sed -i '1i hl.env("QML_IMPORT_PATH", (os.getenv("HOME") or "'"${HOME}"'") .. "/.config/omarchy/themes/midnight-doll/qml")' "${HOME}/.config/hypr/autostart.lua"
 fi
 
 # Fetch active accents for live Hyprland styling
@@ -293,16 +265,14 @@ RAW_PRI="${PRI_HEX#\#}"
 INACTIVE_BORDER=$(python3 -c "s='$SEC_HEX'.lstrip('#'); sr,sg,sb=int(s[0:2],16),int(s[2:4],16),int(s[4:6],16); print(f'{int(sr*0.22):02x}{int(sg*0.22):02x}{int(sb*0.22):02x}')" 2>/dev/null || echo "292136")
 
 if command -v hyprctl &>/dev/null; then
-  hyprctl eval 'hl.env("QML_IMPORT_PATH", "'"${QML_OVERRIDE_DIR}"'")' >/dev/null 2>&1 || true
+  hyprctl eval 'hl.env("QML_IMPORT_PATH", "")' >/dev/null 2>&1 || true
   hyprctl eval 'hl.config({ general = { gaps_in = 0, gaps_out = 0, border_size = 2, col = { active_border = "rgb('"${RAW_PRI}"')", inactive_border = "rgb('"${INACTIVE_BORDER}"')" } }, decoration = { rounding = 0 } })' >/dev/null 2>&1 || true
   hyprctl reload >/dev/null 2>&1 || true
 fi
 if command -v systemctl &>/dev/null; then
-  systemctl --user set-environment QML_IMPORT_PATH="${QML_OVERRIDE_DIR}" 2>/dev/null || true
-  systemctl --user import-environment QML_IMPORT_PATH 2>/dev/null || true
+  systemctl --user unset-environment QML_IMPORT_PATH 2>/dev/null || true
 fi
-export QML_IMPORT_PATH="${QML_OVERRIDE_DIR}"
-echo -e "    ${GREEN}✓ Attached shelf drawers & drawer animations deployed${RESET}"
+echo -e "    ${GREEN}✓ Legacy QML overrides removed (using upstream qs.Ui)${RESET}"
 
 echo -e "\n${VIOLET}[*] Step 5: Installing theme lifecycle hook (100% theme isolation)...${RESET}"
 mkdir -p "${HOOKS_DIR}"

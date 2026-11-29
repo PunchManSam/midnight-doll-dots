@@ -563,8 +563,6 @@ def update_hypr(p):
         h = f.read()
     h = re.sub(r'active_border_color = "rgb\([0-9a-fA-F]{6}\)"', f'active_border_color = "rgb({raw_pri})"', h)
     h = re.sub(r'inactive_border_color = "rgb\([0-9a-fA-F]{6}\)"', f'inactive_border_color = "rgb({inactive_border})"', h)
-    if 'QML_IMPORT_PATH' not in h:
-        h = '-- Ensure Quickshell inherits QML_IMPORT_PATH for Midnight Doll\'s shelf drawer panels\nhl.env("QML_IMPORT_PATH", (os.getenv("HOME") or "") .. "/.config/omarchy/themes/midnight-doll/qml")\n\n' + h
     with open(p, 'w', encoding='utf-8') as f:
         f.write(h)
 
@@ -685,51 +683,22 @@ mkdir -p "${HOME}/.config/omarchy/hooks/theme-set.d"
 cp "${DOTS_DIR}/config/omarchy/hooks/theme-set.d/20-midnight-doll" "${HOME}/.config/omarchy/hooks/theme-set.d/"
 chmod +x "${HOME}/.config/omarchy/hooks/theme-set.d/20-midnight-doll"
 
-# 6. Shell QML overrides (attached shelf popouts for KeyboardPanel and PopupCard)
-echo -e "${VIOLET}[*] Deploying QML shell overrides to ~/.config/omarchy/themes/midnight-doll/qml/...${RESET}"
-QML_OVERRIDE_DIR="${HOME}/.config/omarchy/themes/midnight-doll/qml"
-mkdir -p "${QML_OVERRIDE_DIR}/qs/Ui"
-ln -sfn "/usr/share/omarchy/shell/Commons" "${QML_OVERRIDE_DIR}/qs/Commons"
-find "${QML_OVERRIDE_DIR}/qs/Ui" -xtype l -delete 2>/dev/null || true
-if [ -d "/usr/share/omarchy/shell/Ui" ]; then
-  for f in /usr/share/omarchy/shell/Ui/*.qml; do
-    base="$(basename "$f")"
-    if [ "$base" != "KeyboardPanel.qml" ] && [ "$base" != "PopupCard.qml" ]; then
-      ln -sfn "$f" "${QML_OVERRIDE_DIR}/qs/Ui/${base}"
-    fi
-  done
-fi
-find "${QML_OVERRIDE_DIR}/qs/Ui" -xtype l -delete 2>/dev/null || true
-if [ -f "/usr/share/omarchy/shell/Ui/qmldir" ]; then
-  cp "/usr/share/omarchy/shell/Ui/qmldir" "${QML_OVERRIDE_DIR}/qs/Ui/qmldir"
-else
-  cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/qmldir" "${QML_OVERRIDE_DIR}/qs/Ui/"
-fi
-cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/KeyboardPanel.qml" "${QML_OVERRIDE_DIR}/qs/Ui/"
-cp "${DOTS_DIR}/shell-patch/qml/qs/Ui/PopupCard.qml" "${QML_OVERRIDE_DIR}/qs/Ui/"
-
-# Clean up legacy ~/.config/omarchy/qml if present
-rm -rf "${HOME}/.config/omarchy/qml"
-
-# Ensure QML_IMPORT_PATH is set in environment.d and hyprland autostart
-mkdir -p "${HOME}/.config/environment.d"
-echo "QML_IMPORT_PATH=${QML_OVERRIDE_DIR}" > "${HOME}/.config/environment.d/qml.conf"
+# 6. Clean up any legacy QML shell overrides (use upstream qs.Ui)
+rm -rf "${HOME}/.config/omarchy/qml" "${HOME}/.config/omarchy/themes/midnight-doll/qml"
+rm -f "${HOME}/.config/environment.d/qml.conf"
 if [ -f "${HOME}/.config/hypr/autostart.lua" ]; then
   sed -i '/QML_IMPORT_PATH/d' "${HOME}/.config/hypr/autostart.lua"
-  sed -i '1i hl.env("QML_IMPORT_PATH", (os.getenv("HOME") or "'"${HOME}"'") .. "/.config/omarchy/themes/midnight-doll/qml")' "${HOME}/.config/hypr/autostart.lua"
 fi
 
 # Live Hyprland & systemd environment and 0-margin border injection
 if command -v hyprctl &>/dev/null; then
-  hyprctl eval 'hl.env("QML_IMPORT_PATH", "'"${QML_OVERRIDE_DIR}"'")' >/dev/null 2>&1 || true
+  hyprctl eval 'hl.env("QML_IMPORT_PATH", "")' >/dev/null 2>&1 || true
   hyprctl eval 'hl.config({ general = { gaps_in = 0, gaps_out = 0, border_size = 2, col = { active_border = "rgb('"${raw_pri}"')", inactive_border = "rgb('"${inactive_border}"')" } }, decoration = { rounding = 0 } })' >/dev/null 2>&1 || true
   hyprctl reload >/dev/null 2>&1 || true
 fi
 if command -v systemctl &>/dev/null; then
-  systemctl --user set-environment QML_IMPORT_PATH="${QML_OVERRIDE_DIR}" 2>/dev/null || true
-  systemctl --user import-environment QML_IMPORT_PATH 2>/dev/null || true
+  systemctl --user unset-environment QML_IMPORT_PATH 2>/dev/null || true
 fi
-export QML_IMPORT_PATH="${QML_OVERRIDE_DIR}"
 
 
 # Configure default midnightRight slot in shell.json if present
