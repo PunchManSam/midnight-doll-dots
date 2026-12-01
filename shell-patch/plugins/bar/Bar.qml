@@ -518,7 +518,7 @@ Item {
   property real cornerStrokeWidth: (root.barsMeet && root.cornerWindowActive) ? (root.activeCornerStrokeWidth + 2.0) : 2.0
   Behavior on cornerStrokeWidth {
     NumberAnimation {
-      duration: 180
+      duration: 95
       easing.type: Easing.OutCubic
     }
   }
@@ -577,12 +577,12 @@ Item {
     }
 
     var activeTop = Hyprland.activeToplevel
-    var activeIpc = (activeTop && activeTop.lastIpcObject) ? activeTop.lastIpcObject : null
+    var activeTopWsId = (activeTop && activeTop.workspace) ? (activeTop.workspace.id !== undefined ? activeTop.workspace.id : activeTop.workspace) : null
+    var activeTopOnCurrentWs = Boolean(activeTop && (!activeTopWsId || !ws || activeTopWsId === ws.id))
+    var activeIpc = (activeTopOnCurrentWs && activeTop && activeTop.lastIpcObject) ? activeTop.lastIpcObject : null
+
     if (!hasFs && activeIpc && (activeIpc.fullscreen || activeIpc.fullscreenClient)) {
-      var actWs = activeTop.workspace || (activeIpc.workspace ? activeIpc.workspace.id : null)
-      if (!actWs || actWs === ws.id || (actWs.id && actWs.id === ws.id)) {
-        hasFs = true
-      }
+      hasFs = true
     }
 
     if (!hasFs && root.appIsFullscreen) {
@@ -632,7 +632,7 @@ Item {
       return false
     }
 
-    // Find active window's IPC object if not directly available
+    // Find active window's IPC object if not directly available or during workspace transition
     if (!activeIpc) {
       for (var j = 0; j < toplevels.length; j++) {
         var t = toplevels[j]
@@ -642,14 +642,11 @@ Item {
         }
       }
     }
-
-    var inCorner = false
-    if (activeIpc && checkInCorner(activeIpc)) {
-      var actWsId = (activeTop && activeTop.workspace) ? (activeTop.workspace.id || activeTop.workspace) : (activeIpc.workspace ? (activeIpc.workspace.id || activeIpc.workspace) : null)
-      if (!actWsId || !ws || actWsId === ws.id) {
-        inCorner = true
-      }
+    if (!activeIpc && toplevels.length === 1 && toplevels[0] && toplevels[0].lastIpcObject) {
+      activeIpc = toplevels[0].lastIpcObject
     }
+
+    var inCorner = Boolean(activeIpc && checkInCorner(activeIpc))
 
     if (root.cornerWindowActive !== inCorner) {
       root.cornerWindowActive = inCorner
@@ -771,7 +768,7 @@ Item {
 
   Process {
     id: notifProc
-    command: ["python3", "-c", "import glob, json, os\nnotifs = []\nfor p in glob.glob(os.path.expanduser('~/.local/state/omarchy/notifications/*.json')):\n    try:\n        with open(p) as f:\n            d = json.load(f)\n            notifs.append({'app': str(d.get('app','')).lower(), 'ts': int(d.get('timestamp',0)), 'active': True, 'summary': str(d.get('summary','')), 'body': str(d.get('body',''))})\n    except: pass\nfor p in glob.glob(os.path.expanduser('~/.local/state/omarchy/notifications/history/*.json')):\n    try:\n        with open(p) as f:\n            d = json.load(f)\n            notifs.append({'app': str(d.get('app','')).lower(), 'ts': int(d.get('timestamp',0)), 'active': False, 'summary': str(d.get('summary','')), 'body': str(d.get('body',''))})\n    except: pass\nprint(json.dumps(notifs))"]
+    command: ["python3", "-c", "import glob, json, os\nbase = os.path.expanduser('~/.local/state/omarchy/notifications')\nnotifs = []\ndef add_entry(d, active):\n    if not isinstance(d, dict): return\n    ts_raw = d.get('ts', d.get('timestamp', 0)) or 0\n    try:\n        ts_val = float(ts_raw)\n    except Exception:\n        ts_val = 0.0\n    ts_ms = int(ts_val * 1000) if 0 < ts_val < 1e12 else int(ts_val)\n    body = str(d.get('rawBody') or d.get('body') or '')\n    notifs.append({'app': str(d.get('app','')).lower(), 'ts': ts_ms, 'active': active, 'summary': str(d.get('summary','')), 'body': body})\nfor fname, active in (('live.json', True), ('history.json', False)):\n    p = os.path.join(base, fname)\n    if os.path.isfile(p):\n        try:\n            with open(p) as f:\n                arr = json.load(f)\n            if isinstance(arr, list):\n                for d in arr: add_entry(d, active)\n        except Exception: pass\nfor p in glob.glob(os.path.join(base, '*.json')):\n    if os.path.basename(p) in ('live.json', 'history.json', 'quiet.json'): continue\n    try:\n        with open(p) as f: add_entry(json.load(f), True)\n    except Exception: pass\nfor p in glob.glob(os.path.join(base, 'history', '*.json')):\n    try:\n        with open(p) as f: add_entry(json.load(f), False)\n    except Exception: pass\nprint(json.dumps(notifs))"]
     running: false
     stdout: StdioCollector {
       waitForEnd: true
@@ -875,7 +872,6 @@ Item {
       if (ws && ws.id) {
         root.markWorkspaceVisited(ws.id)
       }
-      Hyprland.refreshToplevels()
       root.triggerFullscreenSync()
       root.updateCornerWindowState()
     }
@@ -899,23 +895,20 @@ Item {
           }
         }
         Hyprland.refreshWorkspaces()
-        Hyprland.refreshToplevels()
         root.triggerFullscreenSync()
         root.updateCornerWindowState()
       } else if (event.name === "openwindow" || event.name === "closewindow" ||
                  event.name === "movewindow" || event.name === "changefloatingmode") {
         Hyprland.refreshWorkspaces()
-        Hyprland.refreshToplevels()
         root.triggerFullscreenSync()
         root.updateCornerWindowState()
-      } else if (event.name === "activewindow" || event.name === "activewindowv2" ||
-                 event.name === "workspace" || event.name === "focusedmon") {
+      } else if (event.name === "workspace" || event.name === "focusedmon") {
         if (event.name === "workspace") {
           root.markWorkspaceVisited(event.data)
         }
-        Hyprland.refreshWorkspaces()
-        Hyprland.refreshToplevels()
         root.triggerFullscreenSync()
+        root.updateCornerWindowState()
+      } else if (event.name === "activewindow" || event.name === "activewindowv2") {
         root.updateCornerWindowState()
       }
       if (event.name === "urgent") {
